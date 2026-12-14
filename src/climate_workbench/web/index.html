@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Historical Climate Anomaly & Drought-Index Workbench</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Climate Anomaly &amp; Drought-Index Workbench</h1>
+      <p class="subtitle">NOAA GHCN-Daily • Gamma-MLE SPI • PWM Log-Logistic SPEI • Mann-Kendall &amp; Theil-Sen</p>
+    </div>
+    <div class="controls">
+      <label>Station:
+        <select id="stationSelect"></select>
+      </label>
+      <label>Scale:
+        <select id="scaleSelect">
+          <option value="3" selected>3-Month (Seasonal)</option>
+          <option value="6">6-Month</option>
+          <option value="12">12-Month (Annual)</option>
+        </select>
+      </label>
+      <button id="benchBtn">Run Live Benchmark</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card wide">
+      <h2>Global Station Network</h2>
+      <svg id="mapSvg" viewBox="0 0 900 320" class="chart-svg"></svg>
+    </section>
+
+    <section class="card">
+      <h2>Station Summary &amp; QA/QC</h2>
+      <div id="qaSummary" class="stats-grid"></div>
+    </section>
+
+    <section class="card">
+      <h2>Live Vectorized Benchmark</h2>
+      <div id="benchResult" class="bench-box">Click "Run Live Benchmark" to test 100 stations × 30 years.</div>
+    </section>
+
+    <section class="card wide">
+      <h2>Warming Stripes &amp; Annual Temperature Anomaly (°C, vs 1961–1990)</h2>
+      <canvas id="stripesCanvas" width="900" height="70"></canvas>
+      <svg id="anomSvg" viewBox="0 0 900 200" class="chart-svg"></svg>
+    </section>
+
+    <section class="card wide">
+      <h2>Drought Indices: SPI (Top) &amp; SPEI (Bottom)</h2>
+      <svg id="spiSvg" viewBox="0 0 900 160" class="chart-svg"></svg>
+      <svg id="speiSvg" viewBox="0 0 900 160" class="chart-svg"></svg>
+    </section>
+
+    <section class="card">
+      <h2>Top Drought Events (Run Theory, SPI &le; -1.0)</h2>
+      <table id="droughtTable">
+        <thead><tr><th>Start</th><th>End</th><th>Months</th><th>Severity</th><th>Peak</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Top Heatwave Events (ETCCDI TX90p)</h2>
+      <table id="heatwaveTable">
+        <thead><tr><th>Start</th><th>End</th><th>Days</th><th>Peak °C</th><th>+°C</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
