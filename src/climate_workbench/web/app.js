@@ -8,6 +8,20 @@ const state = {
   sortKey: "slope_c_per_decade",
   sortAsc: false,
   pulsePhase: 0,
+  mapView: {
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    hoveredCountry: null,
+    isDragging: false,
+    dragMoved: false,
+    lastX: 0,
+    lastY: 0,
+  },
+  idwCache: {
+    key: null,
+    canvas: null,
+  },
 };
 
 function setupCanvas(canvas) {
@@ -43,16 +57,131 @@ function colorForValue(val, mode) {
   return `rgb(${Math.round(56 + 180 * t)}, ${Math.round(189 - 40 * t)}, ${Math.round(248 - 180 * t)})`;
 }
 
+function clampMapPan(w, h) {
+  const mv = state.mapView;
+  const minX = w * (1 - mv.zoom);
+  const minY = h * (1 - mv.zoom);
+  mv.panX = Math.max(minX, Math.min(0, mv.panX));
+  mv.panY = Math.max(minY, Math.min(0, mv.panY));
+}
+
+function colorRGBForValue(val, mode) {
+  if (val === null || val === undefined || !Number.isFinite(val)) return [100, 116, 139];
+  if (mode === "slope_c_per_decade") {
+    const t = Math.max(-1, Math.min(1, val / 0.5));
+    return t >= 0
+      ? [Math.round(240 + 15 * t), Math.round(180 - 110 * t), Math.round(80 - 60 * t)]
+      : [Math.round(96 + 80 * (1 + t)), Math.round(165 + 40 * (1 + t)), 250];
+  }
+  if (mode === "latest_spi" || mode === "latest_spei") {
+    const t = Math.max(-1, Math.min(1, val / 2.0));
+    if (t < 0) {
+      const k = -t;
+      return [Math.round(56 + 183 * k), Math.round(189 - 121 * k), Math.round(248 - 180 * k)];
+    }
+    return [Math.round(56 - 40 * t), Math.round(189 - 4 * t), Math.round(248 - 119 * t)];
+  }
+  const t = Math.max(0, Math.min(1, (val - 50) / 120));
+  return [Math.round(56 + 180 * t), Math.round(189 - 40 * t), Math.round(248 - 180 * t)];
+}
+
+function getIDWCanvas(mode) {
+  const key = `${mode}:${state.stations.length}`;
+  if (state.idwCache.key === key && state.idwCache.canvas) {
+    return state.idwCache.canvas;
+  }
+  const gw = 180;
+  const gh = 90;
+  const off = document.createElement("canvas");
+  off.width = gw;
+  off.height = gh;
+  const octx = off.getContext("2d");
+  const img = octx.createImageData(gw, gh);
+  const data = img.data;
+
+  const pts = state.stations
+    .map((s) => ({ lat: s.lat, lon: s.lon, val: s[mode] }))
+    .filter((p) => p.val !== null && p.val !== undefined && Number.isFinite(p.val));
+
+  if (pts.length > 0) {
+    for (let py = 0; py < gh; py++) {
+      const lat = 90 - ((py + 0.5) / gh) * 180;
+      for (let px = 0; px < gw; px++) {
+        const lon = ((px + 0.5) / gw) * 360 - 180;
+        let wSum = 0;
+        let vSum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          let dLon = Math.abs(lon - p.lon);
+          if (dLon > 180) dLon = 360 - dLon;
+          const dLat = lat - p.lat;
+          const d2 = dLon * dLon + dLat * dLat + 12.0;
+          const w = 1.0 / d2;
+          wSum += w;
+          vSum += w * p.val;
+        }
+        const val = vSum / wSum;
+        const [r, g, b] = colorRGBForValue(val, mode);
+        const idx = (py * gw + px) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 210;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+  }
+  state.idwCache = { key, canvas: off };
+  return off;
+}
+
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const intersect = ((yi > lat) !== (yj > lat)) && (lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function findCountryAt(lon, lat) {
+  if (!state.coastlines || !state.coastlines.features) return null;
+  for (const feat of state.coastlines.features) {
+    const g = feat.geometry;
+    if (!g) continue;
+    if (g.type === "Polygon") {
+      if (g.coordinates.length && pointInRing(lon, lat, g.coordinates[0])) return feat;
+    } else if (g.type === "MultiPolygon") {
+      for (const poly of g.coordinates) {
+        if (poly.length && pointInRing(lon, lat, poly[0])) return feat;
+      }
+    }
+  }
+  return null;
+}
+
 function drawWorldMap() {
   const canvas = document.getElementById("worldMap");
   const { ctx, w, h } = setupCanvas(canvas);
   ctx.clearRect(0, 0, w, h);
 
-  const projX = (lon) => ((lon + 180) / 360) * w;
-  const projY = (lat) => ((90 - lat) / 180) * h;
+  const mv = state.mapView;
+  clampMapPan(w, h);
+  const projX = (lon) => ((lon + 180) / 360) * w * mv.zoom + mv.panX;
+  const projY = (lat) => ((90 - lat) / 180) * h * mv.zoom + mv.panY;
 
-  // Graticule
-  ctx.strokeStyle = "#162238";
+  // Ocean bathymetry gradient
+  const oceanGrad = ctx.createLinearGradient(0, 0, 0, h);
+  oceanGrad.addColorStop(0, "#061124");
+  oceanGrad.addColorStop(0.5, "#0b1f3b");
+  oceanGrad.addColorStop(1, "#061124");
+  ctx.fillStyle = oceanGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // 30° lat/lon graticule
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.13)";
   ctx.lineWidth = 1;
   for (let lon = -150; lon <= 150; lon += 30) {
     const x = projX(lon);
@@ -63,34 +192,82 @@ function drawWorldMap() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
   }
 
-  // Coastlines
+  // Dashed Equator & Tropics
+  ctx.save();
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+  ctx.lineWidth = 1;
+  [0, 23.5, -23.5].forEach((lat) => {
+    const y = projY(lat);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  });
+  ctx.restore();
+
+  const mode = document.getElementById("mapColorBy").value;
+  const showHeatmap = document.getElementById("toggleHeatmap")?.checked ?? true;
+  const showBorders = document.getElementById("toggleBorders")?.checked ?? true;
+  const showLabels = document.getElementById("toggleLabels")?.checked ?? true;
+
+  const drawRing = (ring) => {
+    if (!ring.length) return;
+    ctx.moveTo(projX(ring[0][0]), projY(ring[0][1]));
+    for (let i = 1; i < ring.length; i++) {
+      ctx.lineTo(projX(ring[i][0]), projY(ring[i][1]));
+    }
+    ctx.closePath();
+  };
+
+  const traceFeature = (feat) => {
+    const g = feat.geometry;
+    if (!g) return;
+    if (g.type === "Polygon") {
+      g.coordinates.forEach(drawRing);
+    } else if (g.type === "MultiPolygon") {
+      g.coordinates.forEach((poly) => poly.forEach(drawRing));
+    }
+  };
+
+  // Country polygons
   if (state.coastlines && state.coastlines.features) {
-    ctx.fillStyle = "#1b283f";
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 0.8;
-    const drawRing = (ring) => {
-      if (!ring.length) return;
-      ctx.moveTo(projX(ring[0][0]), projY(ring[0][1]));
-      for (let i = 1; i < ring.length; i++) {
-        ctx.lineTo(projX(ring[i][0]), projY(ring[i][1]));
-      }
-      ctx.closePath();
-    };
     for (const feat of state.coastlines.features) {
-      const g = feat.geometry;
-      if (!g) continue;
       ctx.beginPath();
-      if (g.type === "Polygon") {
-        g.coordinates.forEach(drawRing);
-      } else if (g.type === "MultiPolygon") {
-        g.coordinates.forEach((poly) => poly.forEach(drawRing));
-      }
+      traceFeature(feat);
+      const isHovered = mv.hoveredCountry && mv.hoveredCountry === feat;
+      ctx.fillStyle = isHovered ? "#23385b" : "#16233a";
       ctx.fill();
-      ctx.stroke();
+      if (showBorders) {
+        ctx.strokeStyle = isHovered ? "#60a5fa" : "#334155";
+        ctx.lineWidth = isHovered ? 1.2 : 0.7;
+        ctx.stroke();
+      }
+    }
+
+    // Land-clipped IDW spatial heatmap
+    if (showHeatmap && state.stations.length > 0) {
+      const idw = getIDWCanvas(mode);
+      ctx.save();
+      ctx.beginPath();
+      for (const feat of state.coastlines.features) {
+        traceFeature(feat);
+      }
+      ctx.clip();
+      ctx.globalAlpha = 0.65;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(idw, mv.panX, mv.panY, w * mv.zoom, h * mv.zoom);
+      ctx.restore();
+
+      if (showBorders) {
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = 0.6;
+        for (const feat of state.coastlines.features) {
+          ctx.beginPath();
+          traceFeature(feat);
+          ctx.stroke();
+        }
+      }
     }
   }
 
-  const mode = document.getElementById("mapColorBy").value;
   const activeId = document.getElementById("stationSelect").value;
 
   state._mapPoints = [];
@@ -99,13 +276,13 @@ function drawWorldMap() {
     const y = projY(s.lat);
     const val = s[mode];
     const col = colorForValue(val, mode);
-    const isActive = s.station_id === activeId;
+    const isActive = s.id === activeId;
 
     if (isActive) {
-      const rPulse = 9 + 4 * Math.sin(state.pulsePhase);
+      const rPulse = 10 + 4.5 * Math.sin(state.pulsePhase);
       ctx.beginPath();
       ctx.arc(x, y, rPulse, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -115,8 +292,18 @@ function drawWorldMap() {
     ctx.fillStyle = col;
     ctx.fill();
     ctx.strokeStyle = isActive ? "#ffffff" : "#0b1220";
-    ctx.lineWidth = isActive ? 2 : 1;
+    ctx.lineWidth = isActive ? 2 : 1.2;
     ctx.stroke();
+
+    if (showLabels) {
+      const label = s.name.split(",")[0].split("/")[0];
+      ctx.font = isActive ? "600 11px system-ui, sans-serif" : "10px system-ui, sans-serif";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(7, 13, 24, 0.85)";
+      ctx.strokeText(label, x + 8, y + 3);
+      ctx.fillStyle = isActive ? "#f8fafc" : "#cbd5e1";
+      ctx.fillText(label, x + 8, y + 3);
+    }
 
     state._mapPoints.push({ x, y, station: s, val });
   }
@@ -135,13 +322,58 @@ function drawWorldMap() {
 function attachMapEvents() {
   const canvas = document.getElementById("worldMap");
   const tip = document.getElementById("mapTooltip");
-  canvas.addEventListener("mousemove", (e) => {
-    if (!state._mapPoints) return;
+  const mv = state.mapView;
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
+    const oldZoom = mv.zoom;
+    const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+    const newZoom = Math.max(1, Math.min(6, oldZoom * factor));
+    if (newZoom !== oldZoom) {
+      mv.panX = mx - ((mx - mv.panX) / oldZoom) * newZoom;
+      mv.panY = my - ((my - mv.panY) / oldZoom) * newZoom;
+      mv.zoom = newZoom;
+      drawWorldMap();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("mousedown", (e) => {
+    mv.isDragging = true;
+    mv.dragMoved = false;
+    mv.lastX = e.clientX;
+    mv.lastY = e.clientY;
+    canvas.classList.add("panning");
+  });
+
+  window.addEventListener("mouseup", () => {
+    mv.isDragging = false;
+    canvas.classList.remove("panning");
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    if (mv.isDragging) {
+      const dx = e.clientX - mv.lastX;
+      const dy = e.clientY - mv.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) mv.dragMoved = true;
+      mv.panX += dx;
+      mv.panY += dy;
+      mv.lastX = e.clientX;
+      mv.lastY = e.clientY;
+      tip.classList.add("hidden");
+      drawWorldMap();
+      return;
+    }
+
+    if (!state._mapPoints) return;
     let best = null;
-    let bestD = 144;
+    let bestD = 169;
     for (const p of state._mapPoints) {
       const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
       if (d < bestD) { bestD = d; best = p; }
@@ -149,16 +381,45 @@ function attachMapEvents() {
     if (best) {
       const s = best.station;
       tip.classList.remove("hidden");
-      tip.style.left = `${Math.min(rect.width - 210, mx + 12)}px`;
+      tip.style.left = `${Math.min(rect.width - 250, mx + 12)}px`;
       tip.style.top = `${Math.max(8, my - 12)}px`;
-      tip.innerHTML = `<strong>${s.name}</strong> (${s.station_id})<br>Region: ${s.region}<br>Warming: ${s.slope_c_per_decade >= 0 ? "+" : ""}${s.slope_c_per_decade} °C/dec<br>Latest SPI: ${s.latest_spi ?? "N/A"} | Span: ${s.record_years} yrs`;
+      const pVal = s.mk_p_value !== undefined ? s.mk_p_value : "N/A";
+      const worst = s.worst_drought_spi ?? s.worst_drought ?? "N/A";
+      tip.innerHTML =
+        `<strong>${s.name}</strong> (${s.id})<br>` +
+        `Coords: ${s.lat.toFixed(2)}°, ${s.lon.toFixed(2)}° | ${s.region}<br>` +
+        `Warming: ${s.slope_c_per_decade >= 0 ? "+" : ""}${s.slope_c_per_decade} °C/dec (p=${pVal})<br>` +
+        `Latest SPI: ${s.latest_spi ?? "N/A"} | SPEI: ${s.latest_spei ?? "N/A"}<br>` +
+        `Worst Drought: ${worst} | Span: ${s.record_years} yrs`;
     } else {
-      tip.classList.add("hidden");
+      const lon = ((mx - mv.panX) / mv.zoom / rect.width) * 360 - 180;
+      const lat = 90 - ((my - mv.panY) / mv.zoom / rect.height) * 180;
+      const c = findCountryAt(lon, lat);
+      if (c !== mv.hoveredCountry) {
+        mv.hoveredCountry = c;
+        drawWorldMap();
+      }
+      if (c && c.properties && c.properties.NAME) {
+        tip.classList.remove("hidden");
+        tip.style.left = `${Math.min(rect.width - 180, mx + 12)}px`;
+        tip.style.top = `${Math.max(8, my - 12)}px`;
+        tip.innerHTML = `<strong>${c.properties.NAME}</strong><br>${c.properties.CONTINENT || ""}`;
+      } else {
+        tip.classList.add("hidden");
+      }
     }
   });
-  canvas.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+
+  canvas.addEventListener("mouseleave", () => {
+    tip.classList.add("hidden");
+    if (mv.hoveredCountry) {
+      mv.hoveredCountry = null;
+      drawWorldMap();
+    }
+  });
+
   canvas.addEventListener("click", (e) => {
-    if (!state._mapPoints) return;
+    if (mv.dragMoved || !state._mapPoints) return;
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -169,7 +430,7 @@ function attachMapEvents() {
       if (d < bestD) { bestD = d; best = p; }
     }
     if (best) {
-      document.getElementById("stationSelect").value = best.station.station_id;
+      document.getElementById("stationSelect").value = best.station.id;
       loadStation();
     }
   });
@@ -374,7 +635,7 @@ function drawCompareChart(comp) {
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "11px sans-serif";
-  ctx.fillText(`${comp.station_a.station_id} (blue) vs ${comp.station_b.station_id} (orange)`, pad.l + 6, pad.t + 12);
+  ctx.fillText(`${comp.station_a.id} (blue) vs ${comp.station_b.id} (orange)`, pad.l + 6, pad.t + 12);
 }
 
 function drawHeatmap(data) {
@@ -514,8 +775,8 @@ function renderLeaderboard() {
 
   tbody.innerHTML = sorted
     .map(
-      (s) => `<tr data-id="${s.station_id}" class="${s.station_id === activeId ? "active-row" : ""}">
-        <td><strong>${s.name}</strong> (${s.station_id})</td>
+      (s) => `<tr data-id="${s.id}" class="${s.id === activeId ? "active-row" : ""}">
+        <td><strong>${s.name}</strong> (${s.id})</td>
         <td>${s.region}</td>
         <td>${s.slope_c_per_decade >= 0 ? "+" : ""}${s.slope_c_per_decade}</td>
         <td>${s.peak_drought_severity ?? "N/A"}</td>
@@ -538,7 +799,7 @@ function renderKpis(data) {
   const t = data.trend;
   const qa = data.qa;
   document.getElementById("kpiRow").innerHTML = [
-    ["Station", `${m.name} (${m.station_id})`],
+    ["Station", `${m.name} (${m.id})`],
     ["Record Span", `${m.start_date} → ${m.end_date}`],
     ["Warming Trend", `${t.slope_c_per_decade >= 0 ? "+" : ""}${t.slope_c_per_decade} °C/dec`],
     ["Mann-Kendall p", `${t.mk_p_value}`],
@@ -605,18 +866,18 @@ async function loadStation() {
 }
 
 async function init() {
-  const [stRes, coastRes] = await Promise.all([
+  const [stRes, mapRes] = await Promise.all([
     fetch("/api/stations"),
-    fetch("/api/coastlines"),
+    fetch("/api/world_map"),
   ]);
   const stJson = await stRes.json();
   state.stations = stJson.stations;
-  state.coastlines = await coastRes.json();
+  state.coastlines = await mapRes.json();
 
   const sel = document.getElementById("stationSelect");
   const cmpSel = document.getElementById("compareSelect");
   sel.innerHTML = state.stations
-    .map((s) => `<option value="${s.station_id}">${s.name} (${s.region})</option>`)
+    .map((s) => `<option value="${s.id}">${s.name} (${s.region})</option>`)
     .join("");
   cmpSel.innerHTML = `<option value="">None (Single Station)</option>` + sel.innerHTML;
 
@@ -628,6 +889,15 @@ async function init() {
   });
 
   document.getElementById("mapColorBy").addEventListener("change", drawWorldMap);
+  ["toggleHeatmap", "toggleBorders", "toggleLabels"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", drawWorldMap);
+  });
+  document.getElementById("resetMapBtn").addEventListener("click", () => {
+    state.mapView.zoom = 1;
+    state.mapView.panX = 0;
+    state.mapView.panY = 0;
+    drawWorldMap();
+  });
   document.getElementById("heatmapMode").addEventListener("change", () => {
     if (state.currentStation) drawHeatmap(state.currentStation);
   });

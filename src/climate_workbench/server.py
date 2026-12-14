@@ -71,11 +71,15 @@ class WorkbenchState:
             if total_days > 0:
                 self.monthly_completeness[:, m_idx] = 100.0 * np.sum(valid_tmax[:, mask], axis=1) / total_days
 
+        world_path = self.data_dir / "world_countries.geojson"
         coast_path = self.data_dir / "world_coastlines.json"
-        if coast_path.is_file():
-            self.coastlines = json.loads(coast_path.read_text(encoding="utf-8"))
+        if world_path.is_file():
+            self.world_map = json.loads(world_path.read_text(encoding="utf-8"))
+        elif coast_path.is_file():
+            self.world_map = json.loads(coast_path.read_text(encoding="utf-8"))
         else:
-            self.coastlines = {"type": "FeatureCollection", "features": []}
+            self.world_map = {"type": "FeatureCollection", "features": []}
+        self.coastlines = self.world_map
 
     def list_stations(self) -> list[dict]:
         out = []
@@ -335,8 +339,10 @@ def make_handler(state: WorkbenchState, web_dir: Path):
                 self._send_file(web_dir / "app.js", "application/javascript; charset=utf-8")
             elif path == "/api/stations":
                 self._send_json({"stations": state.list_stations()})
+            elif path == "/api/world_map":
+                self._send_json(state.world_map)
             elif path == "/api/coastlines":
-                self._send_json(state.coastlines)
+                self._send_json(state.world_map)
             elif path.startswith("/api/station/"):
                 sid = path.split("/api/station/", 1)[1].strip("/")
                 qs = parse_qs(parsed.query)

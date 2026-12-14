@@ -50,7 +50,10 @@
     <section class="card full">
       <div class="card-head">
         <h2>Global Station Network &amp; Climate Choropleth</h2>
-        <div class="inline-controls">
+        <div class="inline-controls map-controls">
+          <label class="toggle-chip"><input type="checkbox" id="toggleHeatmap" checked /> Spatial Heatmap</label>
+          <label class="toggle-chip"><input type="checkbox" id="toggleBorders" checked /> Country Borders</label>
+          <label class="toggle-chip"><input type="checkbox" id="toggleLabels" checked /> City Labels</label>
           <label>Color By
             <select id="mapColorBy">
               <option value="slope_c_per_decade" selected>Warming Trend (&deg;C/dec)</option>
@@ -59,6 +62,7 @@
               <option value="record_years">Record Length (yrs)</option>
             </select>
           </label>
+          <button id="resetMapBtn" type="button" class="btn-secondary">Reset Map</button>
         </div>
       </div>
       <div class="map-wrap">
