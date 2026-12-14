@@ -63,11 +63,41 @@ def test_http_server_endpoints() -> None:
             data = json.loads(r.read().decode("utf-8"))
             assert len(data["stations"]) >= 20
             sid = data["stations"][0]["id"]
+            sid2 = data["stations"][1]["id"]
 
-        with urllib.request.urlopen(f"{base}/api/station/{sid}?scale=3") as r:
+        with urllib.request.urlopen(f"{base}/api/coastlines") as r:
+            coast = json.loads(r.read().decode("utf-8"))
+            assert coast.get("type") == "FeatureCollection"
+            assert len(coast.get("features", [])) > 10
+
+        with urllib.request.urlopen(
+            f"{base}/api/station/{sid}?scale=3&pet=hargreaves&baseline=1991-2020"
+        ) as r:
             detail = json.loads(r.read().decode("utf-8"))
             assert detail["metadata"]["id"] == sid
+            assert detail["pet"] == "hargreaves"
+            assert detail["baseline"] == "1991-2020"
             assert len(detail["spi"]) > 100
+            assert "annual_rolling_5y" in detail
+            assert "trend_line" in detail
+            assert "monthly_anom_matrix" in detail
+            assert "monthly_completeness_matrix" in detail
+            assert "annual_heatwave_days" in detail
+
+        with urllib.request.urlopen(
+            f"{base}/api/compare?a={sid}&b={sid2}&scale=3&pet=hargreaves"
+        ) as r:
+            comp = json.loads(r.read().decode("utf-8"))
+            assert comp["station_a"]["id"] == sid
+            assert comp["station_b"]["id"] == sid2
+            assert "pearson_r" in comp
+            assert "diff_warming_slope" in comp
+            assert "drought_overlap_pct" in comp
+
+        with urllib.request.urlopen(f"{base}/api/export/{sid}.csv") as r:
+            csv_body = r.read().decode("utf-8")
+            assert csv_body.startswith("year_month,tmax_c,tmin_c,prcp_mm")
+            assert len(csv_body.splitlines()) > 100
 
         with urllib.request.urlopen(f"{base}/api/benchmark") as r:
             bench = json.loads(r.read().decode("utf-8"))

@@ -28,3 +28,8 @@ All bundled meteorological station records are sourced from the public-domain **
 | `ASN00040214` | Brisbane Regional Office, Australia | Oceania | -27.48 | 153.03 | 1841-07-01 | 1994-06-30 | 47,966 |
 | `ASN00066062` | Sydney Observatory Hill, Australia | Oceania | -33.86 | 151.21 | 1858-07-01 | 2020-08-31 | 59,232 |
 | `ASN00086071` | Melbourne Regional Office, Australia | Oceania | -37.81 | 144.97 | 1855-04-01 | 2015-01-06 | 58,355 |
+
+## Geographic Coastlines
+
+- `world_coastlines.json`: Public-domain **Natural Earth 110m** land/coastline polygons (`Polygon` / `MultiPolygon` GeoJSON features) used for offline world map rendering.
+

@@ -1,74 +1,178 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Historical Climate Anomaly & Drought-Index Workbench</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>Climate Anomaly &amp; Drought-Index Workbench</h1>
-      <p class="subtitle">NOAA GHCN-Daily • Gamma-MLE SPI • PWM Log-Logistic SPEI • Mann-Kendall &amp; Theil-Sen</p>
+    <div class="brand">
+      <h1>Climate &amp; Drought Workbench</h1>
+      <span class="subtitle">GHCN-Daily &bull; SPI / SPEI &bull; Mann-Kendall &bull; Theil-Sen &bull; WMO Bands</span>
     </div>
     <div class="controls">
-      <label>Station:
+      <label>Station
         <select id="stationSelect"></select>
       </label>
-      <label>Scale:
-        <select id="scaleSelect">
-          <option value="3" selected>3-Month (Seasonal)</option>
-          <option value="6">6-Month</option>
-          <option value="12">12-Month (Annual)</option>
+      <label>Compare
+        <select id="compareSelect">
+          <option value="">None (Single Station)</option>
         </select>
       </label>
-      <button id="benchBtn">Run Live Benchmark</button>
+      <label>Scale
+        <select id="scaleSelect">
+          <option value="1">1-Month</option>
+          <option value="3" selected>3-Month</option>
+          <option value="6">6-Month</option>
+          <option value="12">12-Month</option>
+        </select>
+      </label>
+      <label>PET Method
+        <select id="petSelect">
+          <option value="thornthwaite" selected>Thornthwaite</option>
+          <option value="hargreaves">Hargreaves</option>
+        </select>
+      </label>
+      <label>Baseline
+        <select id="baselineSelect">
+          <option value="1961-1990" selected>1961–1990</option>
+          <option value="1991-2020">1991–2020</option>
+        </select>
+      </label>
+      <a id="exportCsvBtn" class="btn-secondary" href="#" download>Export CSV</a>
+      <button id="benchBtn" type="button">Run 100-Station Benchmark</button>
     </div>
   </header>
 
   <main class="grid">
-    <section class="card wide">
-      <h2>Global Station Network</h2>
-      <svg id="mapSvg" viewBox="0 0 900 320" class="chart-svg"></svg>
+    <section class="card full">
+      <div class="card-head">
+        <h2>Global Station Network &amp; Climate Choropleth</h2>
+        <div class="inline-controls">
+          <label>Color By
+            <select id="mapColorBy">
+              <option value="slope_c_per_decade" selected>Warming Trend (&deg;C/dec)</option>
+              <option value="latest_spi">Latest SPI</option>
+              <option value="latest_spei">Latest SPEI</option>
+              <option value="record_years">Record Length (yrs)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="map-wrap">
+        <canvas id="worldMap"></canvas>
+        <div id="mapLegend" class="map-legend"></div>
+        <div id="mapTooltip" class="floating-tooltip hidden"></div>
+      </div>
+    </section>
+
+    <section class="card kpis full" id="kpiRow"></section>
+
+    <section class="card full zoom-bar">
+      <div class="zoom-controls">
+        <span>Year-Range Zoom: <strong id="zoomRangeLabel">All Years</strong></span>
+        <label>Start <input id="zoomStart" type="range" min="1840" max="2026" value="1840" /></label>
+        <label>End <input id="zoomEnd" type="range" min="1840" max="2026" value="2026" /></label>
+        <button id="zoomResetBtn" type="button" class="btn-sm">Reset Zoom</button>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Station Summary &amp; QA/QC</h2>
-      <div id="qaSummary" class="stats-grid"></div>
+      <div class="card-head">
+        <h2>Annual Temperature Anomaly (&deg;C), 5-Yr Mean &amp; Theil-Sen Trend</h2>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="anomChart"></canvas>
+        <div id="anomTooltip" class="floating-tooltip hidden"></div>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Live Vectorized Benchmark</h2>
-      <div id="benchResult" class="bench-box">Click "Run Live Benchmark" to test 100 stations × 30 years.</div>
+      <div class="card-head">
+        <h2>SPI &amp; SPEI Drought Indices (with WMO Severity Bands)</h2>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="droughtChart"></canvas>
+        <div id="droughtTooltip" class="floating-tooltip hidden"></div>
+      </div>
     </section>
 
-    <section class="card wide">
-      <h2>Warming Stripes &amp; Annual Temperature Anomaly (°C, vs 1961–1990)</h2>
-      <canvas id="stripesCanvas" width="900" height="70"></canvas>
-      <svg id="anomSvg" viewBox="0 0 900 200" class="chart-svg"></svg>
+    <section id="compareSection" class="card full hidden">
+      <div class="card-head">
+        <h2>Multi-Station Comparison: <span id="compareTitle"></span></h2>
+        <div id="compareKpis" class="compare-kpis"></div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="compareChart"></canvas>
+        <div id="compareTooltip" class="floating-tooltip hidden"></div>
+      </div>
     </section>
 
-    <section class="card wide">
-      <h2>Drought Indices: SPI (Top) &amp; SPEI (Bottom)</h2>
-      <svg id="spiSvg" viewBox="0 0 900 160" class="chart-svg"></svg>
-      <svg id="speiSvg" viewBox="0 0 900 160" class="chart-svg"></svg>
+    <section class="card full">
+      <div class="card-head">
+        <h2>Year &times; Month Climate &amp; QA/QC Completeness Matrix</h2>
+        <div class="inline-controls">
+          <label>Matrix Mode
+            <select id="heatmapMode">
+              <option value="anom" selected>Monthly Temp Anomaly (&deg;C)</option>
+              <option value="spi">Monthly SPI</option>
+              <option value="spei">Monthly SPEI</option>
+              <option value="completeness">QA/QC Completeness (%)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="chart-wrap heatmap-wrap">
+        <canvas id="heatmapCanvas"></canvas>
+        <div id="heatmapTooltip" class="floating-tooltip hidden"></div>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Top Drought Events (Run Theory, SPI &le; -1.0)</h2>
-      <table id="droughtTable">
-        <thead><tr><th>Start</th><th>End</th><th>Months</th><th>Severity</th><th>Peak</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <div class="card-head">
+        <h2>Annual Heatwave Days (TX90p &ge; 3d)</h2>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="heatwaveChart"></canvas>
+        <div id="heatwaveTooltip" class="floating-tooltip hidden"></div>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Top Heatwave Events (ETCCDI TX90p)</h2>
-      <table id="heatwaveTable">
-        <thead><tr><th>Start</th><th>End</th><th>Days</th><th>Peak °C</th><th>+°C</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <h2>Top Drought &amp; Heatwave Events</h2>
+      <div class="tables">
+        <div>
+          <h3>Severe Droughts (SPI &lt; -1.0)</h3>
+          <table id="droughtTable"><thead><tr><th>Start</th><th>End</th><th>Months</th><th>Min SPI</th><th>Severity</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div>
+          <h3>Longest Heatwaves (TX90p)</h3>
+          <table id="heatwaveTable"><thead><tr><th>Start</th><th>End</th><th>Days</th><th>Peak &deg;C</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card full">
+      <div class="card-head">
+        <h2>Global Station Leaderboard (Click Column to Sort &bull; Click Row to Load)</h2>
+      </div>
+      <div class="table-scroll">
+        <table id="leaderboardTable">
+          <thead>
+            <tr>
+              <th data-sort="name">Station</th>
+              <th data-sort="region">Region</th>
+              <th data-sort="slope_c_per_decade" class="sorted-desc">Warming (&deg;C/dec)</th>
+              <th data-sort="peak_drought_severity">Peak Drought (Min SPI)</th>
+              <th data-sort="record_years">Record Span (yrs)</th>
+              <th data-sort="missing_tmax_days">Missing Tmax Days</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
   </main>
 
